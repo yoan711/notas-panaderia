@@ -71,7 +71,9 @@
 
       <div class="tarjeta">
         <h2><span class="paso">2</span> Cliente</h2>
-        <label>Nombre del cliente<input type="text" id="c-nombre" placeholder="Ej.: Bar Casa Pepe" autocomplete="off"></label>
+        <button class="btn btn-azul btn-grande btn-clientes" id="btn-clientes">👥 Elegir un cliente de los de siempre</button>
+        <label>Nombre del cliente<input type="text" id="c-nombre" placeholder="Ej.: Bar Casa Pepe" autocomplete="off" list="lista-clientes"></label>
+        <datalist id="lista-clientes"></datalist>
         <div class="rejilla">
           <label>Teléfono<input type="tel" id="c-telefono" autocomplete="off"></label>
           <label>DNI / NIF <small>(si lo tiene)</small><input type="text" id="c-nif" autocomplete="off"></label>
@@ -82,10 +84,10 @@
 
       <div class="tarjeta">
         <h2><span class="paso">3</span> <span id="h-trabajos">Productos</span></h2>
-        <p class="ayuda">En cada producto elige su IVA: <strong>4 %</strong> (pan…), <strong>10 %</strong> (bollería, pasteles…) u <strong>Otro…</strong></p>
+        <p class="ayuda">Escribe el precio <strong>con el IVA ya incluido</strong> (lo que paga el cliente) y elige el IVA de cada producto: <strong>4 %</strong> (pan…), <strong>10 %</strong> (bollería, pasteles…) u <strong>Otro…</strong>. La app separa sola la base y el IVA.</p>
         <div class="partidas-zona">
           <div class="partidas-cabecera" aria-hidden="true">
-            <span>Nº</span><span>Producto</span><span>Cantidad</span><span>Medida</span><span>Precio (€)</span><span>IVA</span><span class="der">Importe</span><span></span>
+            <span>Nº</span><span>Producto</span><span>Cantidad</span><span>Medida</span><span>Precio con IVA</span><span>IVA</span><span class="der">Importe</span><span></span>
           </div>
           <div id="partidas"></div>
         </div>
