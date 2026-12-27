@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Notas Panadería",
+  "short_name": "Panadería",
+  "description": "Hacer, guardar e imprimir notas de la panadería con IVA del 4 % y del 10 %",
+  "lang": "es",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f1ec",
+  "theme_color": "#8a5a2b",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
