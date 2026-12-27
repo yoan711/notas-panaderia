@@ -3,7 +3,7 @@
 // OJO: el nombre empieza por "panaderia-" para no tocar la copia de la app de presupuestos,
 // que vive en la misma dirección web (yoan711.github.io).
 const PREFIJO = 'panaderia-';
-const VERSION = PREFIJO + 'v2';
+const VERSION = PREFIJO + 'v3';
 const ARCHIVOS = [
   './',
   './index.html',
