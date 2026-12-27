@@ -25,7 +25,11 @@ cada una guarda sus propios datos y no se mezclan.
 - **"Más…"**: descargar en Word, hacer una copia (mismo pedido otro día) o borrar.
 - **Copia de seguridad** (abajo en el inicio): una vez al mes, guardarla en Google Drive.
 
-> Los precios se escriben **sin IVA**; la app suma el IVA de cada producto.
+> Los precios se escriben **con el IVA ya incluido** (lo que paga el cliente). La app separa sola
+> la base y el IVA: 1 € al 4 % → 0,96 € de base + 0,04 € de IVA.
+>
+> Los productos y clientes que se escriben se guardan solos en sus listas
+> ("Mis productos" y "Elegir un cliente de los de siempre").
 
 ## Actualizar la app
 
