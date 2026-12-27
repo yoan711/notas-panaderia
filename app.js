@@ -49,10 +49,46 @@ function cargarDatos() {
     const d = JSON.parse(localStorage.getItem(CLAVE_DATOS));
     if (d && Array.isArray(d.presupuestos)) {
       d.empresa = Object.assign(empresaVacia(), d.empresa || {});
+      if (!Array.isArray(d.productos)) d.productos = [];
+      if (!Array.isArray(d.clientes)) d.clientes = [];
+      for (const p of d.presupuestos) recordarDeNota(p, d);
       return d;
     }
   } catch (e) { /* datos dañados o inexistentes */ }
-  return { empresa: empresaVacia(), presupuestos: [] };
+  return { empresa: empresaVacia(), presupuestos: [], productos: [], clientes: [] };
+}
+
+/* ---------------- Productos y clientes guardados ---------------- */
+
+// Guarda en la lista los productos y el cliente de una nota (para no volver a escribirlos)
+function recordarDeNota(p, d = datos) {
+  if (!p) return;
+  const ahora = p.modificado || Date.now();
+  for (const x of p.partidas || []) {
+    const desc = (x.desc || '').trim();
+    if (!desc) continue;
+    const clave = desc.toLowerCase();
+    let prod = d.productos.find((y) => y.desc.toLowerCase() === clave);
+    if (!prod) { prod = { desc, unidad: x.unidad, precio: '', iva: x.iva, usado: 0 }; d.productos.push(prod); }
+    if (ahora >= (prod.usado || 0)) {
+      prod.unidad = x.unidad || prod.unidad;
+      if (String(x.precio || '').trim()) prod.precio = x.precio;
+      if (x.iva !== undefined && x.iva !== '') prod.iva = x.iva;
+      prod.usado = ahora;
+    }
+  }
+  const c = p.cliente || {};
+  const nombre = (c.nombre || '').trim();
+  if (nombre) {
+    const clave = nombre.toLowerCase();
+    let cli = d.clientes.find((y) => y.nombre.toLowerCase() === clave);
+    if (!cli) { cli = { nombre, usado: 0 }; d.clientes.push(cli); }
+    if (ahora >= (cli.usado || 0)) {
+      for (const k of ['telefono', 'nif', 'direccion', 'obra']) if ((c[k] || '').trim()) cli[k] = c[k].trim();
+      cli.nombre = nombre;
+      cli.usado = ahora;
+    }
+  }
 }
 
 function empresaVacia() {
@@ -198,7 +234,9 @@ function partidaTieneContenido(partida) {
   return partida.desc.trim() !== '' || !isNaN(leerNumero(partida.precio));
 }
 
-// Suma separada por cada tipo de IVA: [{ tipo: 4, base, cuota }, { tipo: 10, … }]
+// Los precios se escriben CON el IVA ya incluido (lo que paga el cliente).
+// Aquí se "desglosa": de 1 € al 4 % salen 0,96 € de base + 0,04 € de IVA.
+// Resultado: [{ tipo: 4, base, cuota }, { tipo: 10, … }] y los totales.
 function calcularTotales(p) {
   const grupos = new Map();
   for (const x of p.partidas) {
@@ -207,7 +245,10 @@ function calcularTotales(p) {
     grupos.set(t, redondear((grupos.get(t) || 0) + importeDe(x)));
   }
   const desglose = [...grupos.entries()].sort((a, b) => a[0] - b[0])
-    .map(([tipo, base]) => ({ tipo, base, cuota: redondear(base * tipo / 100) }));
+    .map(([tipo, conIva]) => {
+      const base = redondear(conIva / (1 + tipo / 100));
+      return { tipo, base, cuota: redondear(conIva - base) };
+    });
   const base = redondear(desglose.reduce((s, g) => s + g.base, 0));
   const iva = redondear(desglose.reduce((s, g) => s + g.cuota, 0));
   return { base, iva, total: redondear(base + iva), desglose };
@@ -350,7 +391,102 @@ function pintarTitulo() {
   pintarResumen();
 }
 
-function pintarTextosTipo() { /* en esta app solo hay notas */ }
+function pintarTextosTipo() {
+  // en esta app solo hay notas; aquí se prepara la lista de clientes guardados
+  $('lista-clientes').innerHTML = '';
+  for (const c of clientesOrdenados()) {
+    const o = document.createElement('option');
+    o.value = c.nombre;
+    $('lista-clientes').appendChild(o);
+  }
+  $('btn-clientes').hidden = datos.clientes.length === 0;
+}
+
+function clientesOrdenados() {
+  return [...datos.clientes].sort((a, b) => (b.usado || 0) - (a.usado || 0));
+}
+
+// Pone los datos de un cliente guardado en la nota
+function ponerCliente(cli) {
+  for (const k of ['nombre', 'telefono', 'nif', 'direccion', 'obra']) {
+    actual.cliente[k] = cli[k] || '';
+    $('c-' + k).value = actual.cliente[k];
+  }
+  pintarTitulo();
+  cambiosPendientes();
+}
+
+function elegirCliente() {
+  return new Promise((resolver) => {
+    const cerrar = abrirDialogo('Elige el cliente:', resolver);
+    $('dialogo-fondo').querySelector('.dialogo').classList.add('dialogo-grande');
+    const buscar = document.createElement('input');
+    buscar.type = 'search';
+    buscar.className = 'dialogo-buscar';
+    buscar.placeholder = '🔍 Escribe para buscar el cliente…';
+    $('dialogo-extra').append(buscar);
+    const lista = document.createElement('div');
+    lista.className = 'rejilla-trabajos clientes-lista';
+    const cancelar = document.createElement('button');
+    cancelar.className = 'btn btn-rojo';
+    cancelar.textContent = 'Cancelar';
+    cancelar.addEventListener('click', () => cerrar(null));
+    $('dialogo-botones').append(lista, cancelar);
+    const normal = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const pintar = () => {
+      const palabras = normal(buscar.value).split(/\s+/).filter(Boolean);
+      lista.innerHTML = '';
+      const visibles = clientesOrdenados().filter((c) =>
+        palabras.every((w) => normal([c.nombre, c.direccion, c.telefono].join(' ')).includes(w)));
+      if (!visibles.length) lista.innerHTML = '<p class="vacio">No hay ningún cliente con ese nombre.</p>';
+      for (const c of visibles) {
+        const b = document.createElement('button');
+        b.className = 'cuadro-trabajo usado';
+        const t = document.createElement('span');
+        t.className = 'cuadro-texto';
+        t.textContent = c.nombre;
+        const d = document.createElement('small');
+        d.textContent = [c.direccion, c.telefono ? 'Tel. ' + c.telefono : ''].filter(Boolean).join('\n') || ' ';
+        const quitar = document.createElement('span');
+        quitar.className = 'cuadro-quitar';
+        quitar.textContent = '✕ quitar de la lista';
+        quitar.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (!confirm(`¿Quitar a «${c.nombre}» de la lista de clientes?\n(Las notas ya hechas no cambian.)`)) return;
+          datos.clientes = datos.clientes.filter((y) => y !== c);
+          guardarDatos();
+          pintarTextosTipo();
+          pintar();
+        });
+        b.append(t, d, quitar);
+        b.addEventListener('click', () => cerrar(c));
+        lista.appendChild(b);
+      }
+    };
+    buscar.addEventListener('input', pintar);
+    pintar();
+    buscar.focus();
+  });
+}
+
+$('btn-clientes').addEventListener('click', async () => {
+  const cli = await elegirCliente();
+  if (!cli) return;
+  ponerCliente(cli);
+  avisar('✓ Datos de ' + cli.nombre + ' puestos');
+});
+
+// Al escribir un nombre que ya está guardado, se rellenan solos sus datos
+$('c-nombre').addEventListener('change', () => {
+  if (!actual) return;
+  const clave = $('c-nombre').value.trim().toLowerCase();
+  const cli = datos.clientes.find((c) => c.nombre.toLowerCase() === clave);
+  const c = actual.cliente;
+  if (cli && !c.telefono && !c.nif && !c.direccion && !c.obra) {
+    ponerCliente(cli);
+    avisar('✓ Datos de ' + cli.nombre + ' puestos');
+  }
+});
 
 // Ventana para escribir otro IVA distinto (ej.: 5, 7,5…)
 function pedirOtroIva(actualIva) {
@@ -405,7 +541,7 @@ function pintarPartidas() {
       <label class="c-ud"><span class="etq">Medida</span>
         <select data-campo="unidad">${UNIDADES.map((u) => `<option value="${u.v}">${u.t}</option>`).join('')}</select>
       </label>
-      <label class="c-precio"><span class="etq">Precio (€)</span>
+      <label class="c-precio"><span class="etq">Precio con IVA (€)</span>
         <input type="text" inputmode="decimal" data-campo="precio" placeholder="0,90">
       </label>
       <label class="c-iva"><span class="etq">IVA</span>
@@ -509,22 +645,29 @@ const CATALOGO = {
   'Salado': [
     ['Empanada', 10], ['Empanadillas', 10], ['Bocadillos', 10], ['Pizza', 10],
   ],
+  'Tienda': [
+    ['Leche', 4], ['Huevos', 4], ['Queso', 4], ['Harina', 4], ['Aceite de oliva', 4], ['Fruta', 4], ['Verdura', 4],
+    ['Periódico', 4], ['Revista', 4], ['Yogures', 10], ['Mantequilla', 10], ['Embutido', 10], ['Jamón', 10],
+    ['Azúcar', 10], ['Café', 10], ['Cacao en polvo', 10], ['Cereales', 10], ['Mermelada', 10], ['Galletas de paquete', 10],
+    ['Chucherías', 10], ['Patatas fritas de bolsa', 10], ['Frutos secos', 10], ['Agua', 10], ['Zumo', 10],
+    ['Helado', 10], ['Refresco', 21], ['Cerveza', 21], ['Vino', 21], ['Productos de limpieza', 21],
+    ['Papel higiénico', 21], ['Pilas', 21], ['Bolsa', 21],
+  ],
   'Otros': [
-    ['Harina', 4], ['Huevos', 4], ['Leche', 4], ['Bebidas', 10], ['Café', 10], ['Portes / reparto', 21],
+    ['Bebidas', 10], ['Café para llevar', 10], ['Portes / reparto', 21],
   ],
 };
-const USADOS = 'Usados antes';
+const USADOS = 'Mis productos';
 
 function elegirTrabajo() {
   // Primero los productos ya usados (con su precio e IVA), después los de la lista típica
+  // los productos escritos en esta nota también pasan a la lista
+  if (actual) { recordarDeNota(actual); guardarDatos(); }
   const vistos = new Map();
-  const ordenados = [...datos.presupuestos].sort((a, b) => (b.modificado || 0) - (a.modificado || 0));
-  for (const p of ordenados) {
-    if (actual && p.id === actual.id) continue;   // no repetir lo que ya está en este documento
-    for (const x of p.partidas) {
-      const clave = x.desc.trim().toLowerCase();
-      if (clave && !vistos.has(clave)) vistos.set(clave, { ...x, desc: mayusculaInicial(x.desc.trim()), grupo: USADOS });
-    }
+  const mios = [...datos.productos].sort((a, b) => (b.usado || 0) - (a.usado || 0));
+  for (const x of mios) {
+    const clave = x.desc.trim().toLowerCase();
+    if (clave && !vistos.has(clave)) vistos.set(clave, { ...x, desc: mayusculaInicial(x.desc.trim()), grupo: USADOS, propio: x });
   }
   for (const [grupo, trabajos] of Object.entries(CATALOGO)) {
     for (const [desc, iva] of trabajos) {
@@ -532,9 +675,9 @@ function elegirTrabajo() {
       if (!vistos.has(clave)) vistos.set(clave, { desc, unidad: 'ud', precio: '', cant: '', iva, grupo });
     }
   }
-  const todos = [...vistos.values()];
+  let todos = [...vistos.values()];
   const grupos = ['Todos', ...(todos.some((x) => x.grupo === USADOS) ? [USADOS] : []), ...Object.keys(CATALOGO)];
-  let grupoElegido = 'Todos';
+  let grupoElegido = todos.some((x) => x.grupo === USADOS) ? USADOS : 'Todos';
   const normal = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/v/g, 'b').replace(/h/g, '');
 
   return new Promise((resolver) => {
@@ -574,8 +717,8 @@ function elegirTrabajo() {
         (palabras.length || grupoElegido === 'Todos' || x.grupo === grupoElegido) &&
         palabras.every((w) => normal(x.desc).includes(w))).slice(0, 120);
       lista.innerHTML = '';
-      lista.scrollTop = 0;
-      if (!visibles.length) lista.innerHTML = '<p class="vacio">No hay ningún producto con esas palabras.</p>';
+      $('dialogo-fondo').querySelector('.dialogo').scrollTop = 0;
+      if (!visibles.length) lista.innerHTML = '<p class="vacio">No hay ningún producto con esas palabras.<br>Cierra esta ventana y escríbelo a mano: la próxima vez ya saldrá aquí.</p>';
       for (const x of visibles) {
         const b = document.createElement('button');
         b.className = 'cuadro-trabajo' + (x.grupo === USADOS ? ' usado' : '');
@@ -588,6 +731,21 @@ function elegirTrabajo() {
           ? `${x.precio} € / ${x.unidad} · ${ivaTxt}`
           : `${x.grupo === USADOS ? '⭐ usado antes' : x.grupo} · ${ivaTxt}`;
         b.append(texto, detalle);
+        if (x.propio) {
+          // los productos propios se pueden quitar de la lista
+          const quitar = document.createElement('span');
+          quitar.className = 'cuadro-quitar';
+          quitar.textContent = '✕ quitar de la lista';
+          quitar.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (!confirm(`¿Quitar «${x.desc}» de la lista de productos?\n(Las notas ya hechas no cambian.)`)) return;
+            datos.productos = datos.productos.filter((y) => y !== x.propio);
+            guardarDatos();
+            todos = todos.filter((y) => y !== x);
+            pintar();
+          });
+          b.appendChild(quitar);
+        }
         b.addEventListener('click', () => cerrar(x));
         lista.appendChild(b);
       }
@@ -656,8 +814,9 @@ function pintarDesglose(cont, t) {
   };
   if (!t.desglose.length) { fila('Suma de los productos', euros(0)); return; }
   for (const g of t.desglose) {
-    fila(`Productos al ${textoIva(g.tipo)}`, euros(g.base));
-    if (g.tipo) fila(`   IVA ${textoIva(g.tipo)}`, euros(g.cuota));
+    if (!g.tipo) { fila('Productos sin IVA', euros(g.base)); continue; }
+    fila(`Base al ${textoIva(g.tipo)}`, euros(g.base));
+    fila(`   IVA ${textoIva(g.tipo)}`, euros(g.cuota));
   }
 }
 
@@ -696,8 +855,11 @@ function salirDelEditor() {
   if (temporizadorGuardar) guardarAhora();
   if (presupuestoVacio(actual)) {
     datos.presupuestos = datos.presupuestos.filter((p) => p.id !== actual.id);
-    guardarDatos();
+  } else {
+    actual.modificado = Date.now();
+    recordarDeNota(actual);
   }
+  guardarDatos();
   actual = null;
 }
 
@@ -893,6 +1055,9 @@ function generarPDF(p) {
   doc.autoTable({
     startY: y,
     head: [['Producto', 'Cantidad', 'Ud.', 'Precio', 'IVA', 'Importe']],
+    foot: [[{ content: 'Precios con IVA incluido. Abajo, el desglose de la base y el IVA de cada tipo.', colSpan: 6 }]],
+    footStyles: { fillColor: [255, 255, 255], textColor: [110, 110, 110], fontStyle: 'italic', fontSize: 8.5, lineWidth: 0 },
+    showFoot: 'lastPage',
     body: filas,
     theme: 'grid',
     margin: { left: MARGEN, right: MARGEN, bottom: 22 },
@@ -1139,6 +1304,14 @@ $('archivo-importar').addEventListener('change', (ev) => {
       else if ((p.modificado || 0) > (datos.presupuestos[i].modificado || 0)) datos.presupuestos[i] = p;
     }
     if (!datos.empresa.nombre && copia.empresa) datos.empresa = Object.assign(empresaVacia(), copia.empresa);
+    // productos y clientes guardados de la copia
+    for (const x of copia.productos || []) {
+      if (x && x.desc && !datos.productos.some((y) => y.desc.toLowerCase() === x.desc.toLowerCase())) datos.productos.push(x);
+    }
+    for (const x of copia.clientes || []) {
+      if (x && x.nombre && !datos.clientes.some((y) => y.nombre.toLowerCase() === x.nombre.toLowerCase())) datos.clientes.push(x);
+    }
+    for (const p of datos.presupuestos) recordarDeNota(p);
     guardarDatos();
     pintarLista();
     avisar(`✓ Copia recuperada (${nuevos} nota(s) nuevas)`, 5000);
